@@ -12,7 +12,7 @@ LIGLER = {
 bugun = datetime.date.today()
 bas = bugun.year if bugun.month >= 7 else bugun.year - 1
 sezon = lambda y: "%02d%02d" % (y % 100, (y + 1) % 100)
-SEZONLAR = [sezon(bas - 1), sezon(bas)]  # önceki + şimdiki sezon
+SEZONLAR = [sezon(bas - 2), sezon(bas - 1), sezon(bas)]  # son 3 sezon
 
 
 def tarih(s):
@@ -22,6 +22,13 @@ def tarih(s):
         except ValueError:
             pass
     return None
+
+
+def sayi(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
 
 
 cikti = {"updated": datetime.datetime.utcnow().isoformat(), "leagues": {}}
@@ -39,7 +46,7 @@ for kod, ad in LIGLER.items():
             try:
                 d = tarih(r["Date"])
                 if d and r["HomeTeam"] and r["AwayTeam"]:
-                    maclar.append([d, r["HomeTeam"], r["AwayTeam"], int(r["FTHG"]), int(r["FTAG"])])
+                    maclar.append([d, r["HomeTeam"], r["AwayTeam"], int(r["FTHG"]), int(r["FTAG"]), sayi(r.get("HST")), sayi(r.get("AST"))])
             except (KeyError, ValueError, TypeError):
                 continue
     if maclar:
