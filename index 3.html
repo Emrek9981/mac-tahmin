@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Maç Olasılık Sistemi</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--cd:#fff;--tx:#1a1d21;--mu:#6b7280;--bd:#e3e6ea;--ac:#1f7a4d;--bar:#d9dde2;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#15171a;--cd:#1f2226;--tx:#eceef1;--mu:#98a0ab;--bd:#323740;--ac:#4cc38a;--bar:#343942}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:560px;margin:0 auto;padding:16px}h1{font-size:20px;margin:4px 0}
+.c{background:var(--cd);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.c h2{font-size:15px;margin:0 0 8px}.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:12px;color:var(--mu);margin-bottom:3px}
+input,select{width:100%;padding:10px;font-size:16px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}
+button{width:100%;padding:13px;font-size:16px;font-weight:600;border:0;border-radius:10px;background:var(--ac);color:#fff;margin-bottom:8px}
+button.s{background:none;color:var(--mu);border:1px solid var(--bd);font-weight:500}
+.r{margin:8px 0}.rl{display:flex;justify-content:space-between;font-size:14px}.b{height:8px;background:var(--bar);border-radius:4px;overflow:hidden}.b i{display:block;height:100%;background:var(--ac)}
+.n{font-size:12px;color:var(--mu);margin-top:6px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:4px;border-bottom:1px solid var(--bd);text-align:left}
+#err{color:#c0392b;font-size:14px;margin-bottom:8px}.f{grid-column:1/-1}
+</style>
+</head>
+<body><main>
+<h1>Maç Olasılık Sistemi</h1>
+<p class="n" id="upd">Veri yükleniyor…</p><div id="err"></div>
+<div class="c"><div class="g">
+<div class="f"><label>Lig</label><select id="lg"></select></div>
+<div><label>Ev sahibi</label><select id="th"></select></div>
+<div><label>Deplasman</label><select id="ta"></select></div></div></div>
+<div class="c"><h2>İsteğe bağlı: xG (sen girersin)</h2><div class="g">
+<div><label>Ev sahibi xG (evde)</label><input id="x0" type="number" step="any" inputmode="decimal"></div>
+<div><label>Ev sahibi xGA (evde)</label><input id="x1" type="number" step="any" inputmode="decimal"></div>
+<div><label>Deplasman xG (dep.)</label><input id="x2" type="number" step="any" inputmode="decimal"></div>
+<div><label>Deplasman xGA (dep.)</label><input id="x3" type="number" step="any" inputmode="decimal"></div></div></div>
+<div class="c"><h2>Ayarlar</h2><label style="font-size:14px;color:var(--tx)"><input type="checkbox" id="so" checked style="width:auto"> Şut verisini kullan</label><label style="font-size:14px;color:var(--tx);margin-top:6px"><input type="checkbox" id="ro" checked style="width:auto"> Dinlenme gününü kullan</label></div>
+<button id="go">Hesapla</button><button class="s" id="an">Bol gol analizi</button>
+<button class="s" id="tst">Modeli geçmiş maçlarda test et</button>
+<div id="out" hidden>
+<div class="c"><h2 id="ti"></h2><div id="r1"></div></div>
+<div class="c"><h2>Alt / Üst ve KG</h2><div id="r2"></div></div>
+<div class="c"><h2>Toplam gol</h2><div id="r5"></div></div>
+<div class="c"><h2>En olası skorlar</h2><div id="r3"></div></div>
+<div class="c"><h2>Kullanılan veriler</h2><div id="r4"></div><p class="n" id="inf"></p><p class="n">Veriler football-data.co.uk maç sonuçlarından hesaplanır. Son 180 günlük yarı ömürle ağırlıklandırılır, az maçlı takımlar lig ortalamasına çekilir.</p></div></div>
+<div class="c" id="bt" hidden></div>
+<div class="c" id="anr" hidden></div>
+</main>
+<script>
+const $=i=>document.getElementById(i),HL=180,K=5;let D,MS=[];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const row=(l,p)=>'<div class="r"><div class="rl"><span>'+esc(l)+'</span><b>%'+(p*100).toFixed(1)+'</b></div><div class="b"><i style="width:'+(p*100).toFixed(1)+'%"></i></div></div>';
+fetch("data.json").then(r=>r.json()).then(d=>{D=d;for(const c in d.leagues)$("lg").add(new Option(d.leagues[c].name,c));$("upd").textContent="Veri tarihi: "+d.updated.slice(0,10);load()}).catch(()=>{$("upd").textContent="";$("err").textContent="data.json bulunamadı. GitHub'da Actions → Veri guncelle → Run workflow ile bir kez çalıştır. Dosyadan değil, GitHub Pages linkinden aç."});
+function load(){MS=D.leagues[$("lg").value].m.map(([d,h,a,x,y,s,t])=>({t:Date.parse(d),h,a,hg:x,ag:y,sh:s==null?null:s,sa:t==null?null:t})).sort((p,q)=>p.t-q.t);
+ const last=MS[MS.length-1].t,T=[...new Set(MS.filter(m=>last-m.t<300*864e5).flatMap(m=>[m.h,m.a]))].sort();
+ for(const id of["th","ta"]){$(id).innerHTML="";T.forEach(t=>$(id).add(new Option(t,t)))}$("ta").selectedIndex=Math.min(1,T.length-1);$("out").hidden=$("bt").hidden=true}
+$("lg").onchange=load;
+function pred(ms,H,A,ref,x,o){o=o||{};let a=0,b=0,w0=0,hs=[0,0,0],as=[0,0,0],fh=[],fa=[],hz=[0,0,0],az=[0,0,0],sg=[0,0,0,0],lH=null,lA=null;
+ for(const m of ms){if(m.t>=ref)continue;const w=Math.pow(.5,(ref-m.t)/(864e5*HL));a+=w*m.hg;b+=w*m.ag;w0+=w;
+  if(m.h==H){hs[0]+=w*m.hg;hs[1]+=w*m.ag;hs[2]+=w}if(m.a==A){as[0]+=w*m.ag;as[1]+=w*m.hg;as[2]+=w}
+  if(m.sh!=null&&m.sa!=null){sg[0]+=w*m.hg;sg[1]+=w*m.sh;sg[2]+=w*m.ag;sg[3]+=w*m.sa;
+   if(m.h==H){hz[0]+=w*m.sh;hz[1]+=w*m.sa;hz[2]+=w}if(m.a==A){az[0]+=w*m.sa;az[1]+=w*m.sh;az[2]+=w}}
+  for(const[T,L]of[[H,fh],[A,fa]])if(m.h==T||m.a==T){const d=m.h==T?m.hg-m.ag:m.ag-m.hg;L.push(d>0?3:d==0?1:0)}
+  if(m.h==H||m.a==H)lH=m.t;if(m.h==A||m.a==A)lA=m.t}
+ if(w0<=0)return null;const lgh=a/w0||1.4,lga=b/w0||1.1,S=(r,i,l)=>(r[i]+K*l)/(r[2]+K);
+ let aH=S(hs,0,lgh),dH=S(hs,1,lga),aA=S(as,0,lga),dA=S(as,1,lgh),sU=false;
+ if(o.s&&sg[1]>0&&sg[3]>0&&hz[2]>0&&az[2]>0){const kh=sg[0]/sg[1],ka=sg[2]/sg[3],sa=[hz[0]*kh,hz[1]*ka,hz[2]],sd=[az[0]*ka,az[1]*kh,az[2]];
+  aH=.5*aH+.5*S(sa,0,lgh);dH=.5*dH+.5*S(sa,1,lga);aA=.5*aA+.5*S(sd,0,lga);dA=.5*dA+.5*S(sd,1,lgh);sU=true}
+ if(x){const bl=(v,g)=>v==null||isNaN(v)?g:.6*v+.4*g;aH=bl(x[0],aH);dH=bl(x[1],dH);aA=bl(x[2],aA);dA=bl(x[3],dA)}
+ let lh=aH*dA/lgh,la=aA*dH/lga;const fm=l=>{l=l.slice(-6);return l.length>=3?l.reduce((p,q)=>p+q,0)/l.length:null},FH=fm(fh),FA=fm(fa);
+ if(FH!=null&&FA!=null){const j=.03*(FH-FA);lh*=Math.exp(j/2);la*=Math.exp(-j/2)}
+ const rH=lH==null?null:Math.round((ref-lH)/864e5),rA=lA==null?null:Math.round((ref-lA)/864e5);
+ if(o.r&&rH!=null&&rA!=null){const j=.01*(Math.min(rH,7)-Math.min(rA,7));lh*=Math.exp(j/2);la*=Math.exp(-j/2)}
+ return{lh,la,lgh,lga,hs,as,FH,FA,sU,rH,rA}}
+function grid(lh,la){const P=(l,k)=>{let p=Math.exp(-l);for(let i=1;i<=k;i++)p*=l/i;return p},N=10,o={h:0,d:0,a:0,o15:0,o25:0,o35:0,bt:0,sc:[],tg:[]};let t=0;const m=[];
+ for(let i=0;i<=N;i++)for(let j=0;j<=N;j++){const p=P(lh,i)*P(la,j);m.push([i,j,p]);t+=p}
+ for(const[i,j,p0]of m){const p=p0/t;i>j?o.h+=p:i==j?o.d+=p:o.a+=p;if(i&&j)o.bt+=p;o.tg[i+j]=(o.tg[i+j]||0)+p;if(i+j>1.5)o.o15+=p;if(i+j>2.5)o.o25+=p;if(i+j>3.5)o.o35+=p;o.sc.push([i+" - "+j,p])}
+ o.sc.sort((x,y)=>y[1]-x[1]);return o}
+function calc(){const H=$("th").value,A=$("ta").value;$("err").textContent="";if(H==A){$("err").textContent="İki farklı takım seç.";return}
+ const x=["x0","x1","x2","x3"].map(i=>{const v=$(i).value.trim();return v===""?null:parseFloat(v.replace(",","."))});
+ const p=pred(MS,H,A,Math.max(Date.now(),MS[MS.length-1].t+864e5),x.some(v=>v!=null)?x:null,{s:$("so").checked,r:$("ro").checked});if(!p){$("err").textContent="Veri yok.";return}
+ const g=grid(p.lh,p.la);$("ti").textContent=H+" - "+A+"  (beklenen gol "+p.lh.toFixed(2)+" / "+p.la.toFixed(2)+")";
+ $("r1").innerHTML=row("1 ("+H+")",g.h)+row("0 (Beraberlik)",g.d)+row("2 ("+A+")",g.a);
+ $("r2").innerHTML=row("1.5 Üst",g.o15)+row("2.5 Üst",g.o25)+row("2.5 Alt",1-g.o25)+row("3.5 Üst",g.o35)+row("KG Var",g.bt)+row("KG Yok",1-g.bt);
+ const T=g.tg,sm=(a,b)=>{let x=0;for(let k=a;k<=b;k++)x+=T[k]||0;return x},ex=T.reduce((q,v,k)=>q+k*v,0);let bk=0;T.forEach((v,k)=>{if(v>T[bk])bk=k});
+ $("r5").innerHTML='<p class="n" style="margin:0 0 6px">Beklenen toplam gol: <b>'+ex.toFixed(2)+'</b></p>'+row("0-1 gol",sm(0,1))+row("2-3 gol",sm(2,3))+row("4-5 gol",sm(4,5))+row("6+ gol",sm(6,20));
+ $("r3").innerHTML=g.sc.slice(0,6).map(s=>row(s[0],s[1])).join("");
+ const f=v=>v==null?"-":v.toFixed(2),n=r=>r[2].toFixed(1);
+ $("r4").innerHTML='<table><tr><th></th><th>Attığı</th><th>Yediği</th><th>Ağırlıklı maç</th><th>Form (6)</th></tr><tr><td>'+esc(H)+' (evde)</td><td>'+f(p.hs[2]?p.hs[0]/p.hs[2]:null)+'</td><td>'+f(p.hs[2]?p.hs[1]/p.hs[2]:null)+'</td><td>'+n(p.hs)+'</td><td>'+f(p.FH)+'</td></tr><tr><td>'+esc(A)+' (dep.)</td><td>'+f(p.as[2]?p.as[0]/p.as[2]:null)+'</td><td>'+f(p.as[2]?p.as[1]/p.as[2]:null)+'</td><td>'+n(p.as)+'</td><td>'+f(p.FA)+'</td></tr><tr><td>Lig ort.</td><td>'+f(p.lgh)+'</td><td>'+f(p.lga)+'</td><td></td><td></td></tr></table>';
+ $("inf").textContent="Dinlenme: "+(p.rH==null?"-":p.rH)+" / "+(p.rA==null?"-":p.rA)+" gün · Şut verisi: "+(p.sU?"kullanıldı":"kullanılmadı (kapalı ya da veri yok)");$("out").hidden=false;$("out").scrollIntoView({behavior:"smooth"})}
+$("go").onclick=calc;
+$("tst").onclick=()=>{const n=Math.min(150,MS.length-100);if(n<20){$("err").textContent="Test için yeterli veri yok.";return}
+ const set=MS.slice(-n),ix=m=>m.hg>m.ag?0:m.hg==m.ag?1:2,f=[0,0,0];set.forEach(m=>f[ix(m)]++);
+ const bl=set.reduce((s,m)=>s-Math.log(f[ix(m)]/n),0)/n;let rows="",su=0;
+ for(const[nm,o]of[["Temel (gol)",{}],["+ Şut",{s:1}],["+ Dinlenme",{r:1}],["Şut + dinlenme",{s:1,r:1}]]){let ok=0,ll=0,ou=0,c=0;
+  for(const m of set){const p=pred(MS,m.h,m.a,m.t,null,o);if(!p)continue;if(p.sU)su++;const g=grid(p.lh,p.la),pr=[g.h,g.d,g.a],i=ix(m);c++;ll-=Math.log(Math.max(pr[i],1e-6));if(pr.indexOf(Math.max(...pr))==i)ok++;if((g.o25>.5)==(m.hg+m.ag>2.5))ou++}
+  rows+="<tr><td>"+nm+"</td><td>%"+(ok/c*100).toFixed(1)+"</td><td>%"+(ou/c*100).toFixed(1)+"</td><td>"+(ll/c).toFixed(3)+"</td></tr>"}
+ $("bt").hidden=false;$("bt").innerHTML="<h2>Geçmiş maç testi ("+n+" maç)</h2><table><tr><th></th><th>1-0-2</th><th>2.5</th><th>Hata</th></tr>"+rows+"<tr><td>Sabit tahmin</td><td></td><td></td><td>"+bl.toFixed(3)+"</td></tr></table><p class=\"n\">Hata ne kadar düşükse o kadar iyi. Satırlar arasında 0.005'ten küçük fark, 150 maçta tesadüf olabilir.</p>"+(su?"":"<p class=\"n\">Bu ligde şut verisi bulunamadı, + Şut satırı temelle aynı çıkar.</p>")+"<p class=\"n\">Sabit tahmin, test kümesinin kendi dağılımını kullandığı için hafif avantajlıdır. Her maç sadece o maçtan önceki verilerle tahmin edildi.</p>"}
+
+$("an").onclick=()=>{const st=Math.min(300,Math.max(0,MS.length-200)),set=MS.slice(st);if(set.length<100){$("err").textContent="Analiz için yeterli veri yok.";return}
+ const o={s:$("so").checked,r:$("ro").checked},B=[[0,1],[2,3],[4,5],[6,99]],md=[0,0,0,0],ac=[0,0,0,0],R=[];let n=0;
+ for(const m of set){const p=pred(MS,m.h,m.a,m.t,null,o);if(!p)continue;const g=grid(p.lh,p.la),T=g.tg,tot=m.hg+m.ag;n++;
+  B.forEach((b,i)=>{let x=0;for(let k=b[0];k<=Math.min(b[1],20);k++)x+=T[k]||0;md[i]+=x;if(tot>=b[0]&&tot<=b[1])ac[i]++});
+  R.push({e:p.lh+p.la,gap:Math.abs(p.lh-p.la),tot,big:tot>=4?1:0,m4:T.slice(4).reduce((s,v)=>s+v,0),rm:Math.min(p.rH==null?9:p.rH,p.rA==null?9:p.rA)})}
+ const pc=x=>"%"+(x*100).toFixed(1),av=(a,f)=>a.length?a.reduce((s,x)=>s+f(x),0)/a.length:0,
+ tb=(hd,rs)=>"<table><tr>"+hd.map(x=>"<th>"+x+"</th>").join("")+"</tr>"+rs.map(r=>"<tr>"+r.map(x=>"<td>"+x+"</td>").join("")+"</tr>").join("")+"</table>",
+ mk=(nm,g)=>[nm+" ("+g.length+")",av(g,x=>x.e).toFixed(2),av(g,x=>x.tot).toFixed(2),pc(av(g,x=>x.m4)),pc(av(g,x=>x.big))],
+ grp=(key,names)=>{const s=[...R].sort((x,y)=>key(x)-key(y)),k=names.length;return names.map((nm,i)=>mk(nm,s.slice(Math.floor(i*s.length/k),Math.floor((i+1)*s.length/k))))},
+ H=["Grup (maç)","Model beklenen","Gerçek ort.","Model 4+","Gerçek 4+"],t=(s)=>'<p class="n" style="margin:10px 0 4px"><b>'+s+'</b></p>';
+ $("anr").hidden=false;$("anr").innerHTML="<h2>Bol gol analizi ("+n+" maç)</h2>"+t("Gol aralıkları: model ve gerçek")+
+ tb(["Aralık","Model","Gerçek"],B.map((b,i)=>[["0-1","2-3","4-5","6+"][i]+" gol",pc(md[i]/n),pc(ac[i]/n)]))+
+ t("Beklenen toplam gole göre")+tb(H,grp(x=>x.e,["Düşük","Orta","Yüksek"]))+
+ t("Takımlar arası güç farkına göre")+tb(H,grp(x=>x.gap,["Dengeli","Orta","Büyük fark"]))+
+ t("Dinlenme günü (iki takımdan kısa olanı)")+tb(H,[mk("3 gün ve az",R.filter(x=>x.rm<=3)),mk("4 gün ve fazla",R.filter(x=>x.rm>3))])+
+ '<p class="n">Her maç sadece o maçtan önceki verilerle tahmin edildi. "4+" dört ve üzeri gol demektir. Model ile gerçek arasındaki fark 5 puandan küçükse tesadüf olabilir. Gerçek değerler modelden sürekli yüksekse model bol golü eksik tahmin ediyor demektir. Grup farkları da aynı şekilde yorumlanır: sadece büyük ve tutarlı farklar ipucu sayılır.</p>';$("anr").scrollIntoView({behavior:"smooth"})}
+</script></body></html>
