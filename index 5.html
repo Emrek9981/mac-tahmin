@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Maç Olasılık Sistemi</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--cd:#fff;--tx:#1a1d21;--mu:#6b7280;--bd:#e3e6ea;--ac:#1f7a4d;--bar:#d9dde2;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#15171a;--cd:#1f2226;--tx:#eceef1;--mu:#98a0ab;--bd:#323740;--ac:#4cc38a;--bar:#343942}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:560px;margin:0 auto;padding:16px}h1{font-size:20px;margin:4px 0}
+.c{background:var(--cd);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.c h2{font-size:15px;margin:0 0 8px}.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:12px;color:var(--mu);margin-bottom:3px}
+input,select{width:100%;padding:10px;font-size:16px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}
+button{width:100%;padding:13px;font-size:16px;font-weight:600;border:0;border-radius:10px;background:var(--ac);color:#fff;margin-bottom:8px}
+button.s{background:none;color:var(--mu);border:1px solid var(--bd);font-weight:500}
+.r{margin:8px 0}.rl{display:flex;justify-content:space-between;font-size:14px}.b{height:8px;background:var(--bar);border-radius:4px;overflow:hidden}.b i{display:block;height:100%;background:var(--ac)}
+.n{font-size:12px;color:var(--mu);margin-top:6px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:4px;border-bottom:1px solid var(--bd);text-align:left}
+#err{color:#c0392b;font-size:14px;margin-bottom:8px}.f{grid-column:1/-1}.y{font-size:14px;margin:6px 0}
+</style>
+</head>
+<body><main>
+<h1>Maç Olasılık Sistemi</h1>
+<p class="n" id="upd">Veri yükleniyor…</p><div class="c"><h2>Piyasa oranları (isteğe bağlı)</h2><div class="g" style="grid-template-columns:1fr 1fr 1fr">
+<div><label>1 (ev)</label><input id="mo1" type="number" step="any" inputmode="decimal"></div>
+<div><label>0 (beraberlik)</label><input id="mo2" type="number" step="any" inputmode="decimal"></div>
+<div><label>2 (dep.)</label><input id="mo3" type="number" step="any" inputmode="decimal"></div></div><p class="n" id="mkn"></p></div>
+<div id="err"></div>
+<div class="c"><div class="g">
+<div class="f"><label>Lig</label><select id="lg"></select></div>
+<div><label>Ev sahibi</label><select id="th"></select></div>
+<div><label>Deplasman</label><select id="ta"></select></div></div></div>
+<div class="c"><h2>İsteğe bağlı: xG (sen girersin)</h2><div class="g">
+<div><label>Ev sahibi xG (evde)</label><input id="x0" type="number" step="any" inputmode="decimal"></div>
+<div><label>Ev sahibi xGA (evde)</label><input id="x1" type="number" step="any" inputmode="decimal"></div>
+<div><label>Deplasman xG (dep.)</label><input id="x2" type="number" step="any" inputmode="decimal"></div>
+<div><label>Deplasman xGA (dep.)</label><input id="x3" type="number" step="any" inputmode="decimal"></div></div></div>
+<div class="c"><h2>Model doğrulaması</h2><div id="val" class="y">Veri yükleniyor…</div></div>
+<button id="go">Analiz et ve simüle et</button>
+<div id="out" hidden>
+<div class="c"><h2 id="ti"></h2><div id="yo"></div></div>
+<div class="c"><h2>Simülasyon sonucu (40.000 maç)</h2><div id="r1"></div></div>
+<div class="c"><h2>Toplam gol</h2><div id="r5"></div></div>
+<div class="c"><h2>Diğer senaryolar</h2><div id="r2"></div></div>
+<div class="c"><h2>En olası skorlar</h2><div id="r3"></div></div>
+<div class="c"><h2>Takımların profili</h2><div id="r4"></div></div>
+<div class="c"><h2>Son karşılaşmaları</h2><div id="r6"></div></div>
+<div class="c"><h2>Yöntem</h2><p class="n" id="inf"></p></div>
+</div>
+</main>
+<script>
+const $=i=>document.getElementById(i),HL=180,K=2.5;let D,MS=[];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const row=(l,p)=>'<div class="r"><div class="rl"><span>'+esc(l)+'</span><b>%'+(p*100).toFixed(1)+'</b></div><div class="b"><i style="width:'+(p*100).toFixed(1)+'%"></i></div></div>';
+fetch("data.json").then(r=>r.json()).then(d=>{D=d;for(const c in d.leagues)$("lg").add(new Option(d.leagues[c].name,c));$("upd").textContent="Veri tarihi: "+d.updated.slice(0,10);load()}).catch(()=>{$("upd").textContent="";$("err").textContent="data.json bulunamadı. GitHub'da Actions → Veri guncelle → Run workflow ile bir kez çalıştır. Dosyadan değil, GitHub Pages linkinden aç."});
+function load(){MS=D.leagues[$("lg").value].m.map(([d,h,a,x,y,s,t,p1,p2,p3])=>({t:Date.parse(d),h,a,hg:x,ag:y,sh:s==null?null:s,sa:t==null?null:t,mk:p1==null||p2==null||p3==null?null:[p1,p2,p3]})).sort((p,q)=>p.t-q.t);
+ const last=MS[MS.length-1].t,T=[...new Set(MS.filter(m=>last-m.t<300*864e5).flatMap(m=>[m.h,m.a]))].sort();
+ for(const id of["th","ta"]){$(id).innerHTML="";T.forEach(t=>$(id).add(new Option(t,t)))}$("ta").selectedIndex=Math.min(1,T.length-1);$("out").hidden=true;fxLook();tune()}
+$("lg").onchange=load;
+let WIN=183,HLd=60,NB=6,KP=4,SW=.5,VW=.5,RW=.01,CAL={tau:1,del:1},VAL=null;
+const GG=m=>[m.hg,m.ag],SG=m=>m.sh==null||m.sa==null?null:[m.sh,m.sa],setP=p=>{HLd=p.HLd;KP=p.KP;NB=p.NB;SW=p.SW;VW=p.VW;RW=p.RW};
+function pg(lh,la){const N=9,pa=[Math.exp(-lh)],pb=[Math.exp(-la)];let h=0,d=0,a=0,o=0,t=0;for(let k=1;k<=N;k++){pa[k]=pa[k-1]*lh/k;pb[k]=pb[k-1]*la/k}
+ for(let i=0;i<=N;i++)for(let j=0;j<=N;j++){const p=pa[i]*pb[j];t+=p;i>j?h+=p:i==j?d+=p:a+=p;if(i+j>2)o+=p}return{h:h/t,d:d/t,a:a/t,o:o/t}}
+function fit(ms,ref,get){const rows=[];let sw=0,sh=0,sa=0;
+ for(const m of ms){if(m.t>=ref||ref-m.t>WIN*864e5)continue;const v=get(m);if(!v)continue;const w=Math.pow(.5,(ref-m.t)/(864e5*HLd));rows.push([m.h,m.a,v[0],v[1],w]);sw+=w;sh+=w*v[0];sa+=w*v[1]}
+ const bh=sw?sh/sw:1.4,ba=sw?sa/sw:1.1,R={},tm=new Set(rows.flatMap(r=>[r[0],r[1]]));tm.forEach(t=>R[t]={a:1,d:1});
+ for(let it=0;it<8;it++){const N={},q=bh+ba;tm.forEach(t=>N[t]=[q,q,q,q]);
+  for(const[h,a,x,y,w]of rows){N[h][0]+=w*x;N[h][1]+=w*bh*R[a].d;N[h][2]+=w*y;N[h][3]+=w*ba*R[a].a;N[a][0]+=w*y;N[a][1]+=w*ba*R[h].d;N[a][2]+=w*x;N[a][3]+=w*bh*R[h].a}
+  let ma=0,md=0;tm.forEach(t=>{R[t]={a:N[t][0]/N[t][1],d:N[t][2]/N[t][3]};ma+=R[t].a;md+=R[t].d});ma/=tm.size||1;md/=tm.size||1;tm.forEach(t=>{R[t].a/=ma;R[t].d/=md})}
+ return{R,bh,ba,rows}}
+function est(F,ms,T,ref,side,get){const{R,bh,ba}=F,rs=[];
+ for(const m of ms){if(m.t>=ref||ref-m.t>WIN*864e5)continue;const hm=m.h==T,aw=m.a==T;if(!hm&&!aw)continue;if(side&&(side=="h"?!hm:!aw))continue;const v=get(m);if(!v)continue;rs.push([m,hm,v])}
+ rs.sort((p,q)=>q[0].t-p[0].t);const c=(bh+ba)/2*KP;let na=c,da=c,nd=c,dd=c,os=0,on=0;
+ rs.forEach(([m,hm,v],i)=>{const w=i<NB?1:Math.pow(.5,(ref-m.t)/(864e5*HLd)),Ro=R[hm?m.a:m.h]||{a:1,d:1},g=hm?v[0]:v[1],cc=hm?v[1]:v[0];
+  na+=w*g;da+=w*(hm?bh:ba)*Ro.d;nd+=w*cc;dd+=w*(hm?ba:bh)*Ro.a;if(i<NB){os+=Ro.a/Ro.d;on++}});
+ return{a:na/da,d:nd/dd,opp:on?os/on:null,n:rs.length}}
+function pred(ms,H,A,ref,x,o){o=o||{};const gg=m=>[m.hg,m.ag],sg=m=>m.sh==null||m.sa==null?null:[m.sh,m.sa],FG=o.ctx?o.ctx.FG:fit(ms,ref,gg),FS=o.ctx?o.ctx.FS:(SW>0?fit(ms,ref,sg):null);if(!FG.rows.length)return null;
+ const two=(T,side)=>{const a=est(FG,ms,T,ref,side,gg),r={a:a.a,d:a.d,opp:a.opp};if(FS){const s=est(FS,ms,T,ref,side,sg);if(s.n>=3){r.a=(1-SW)*r.a+SW*s.a;r.d=(1-SW)*r.d+SW*s.d;r.s=1}}return r},
+ hO=two(H,null),hV=two(H,"h"),aO=two(A,null),aV=two(A,"a"),lgh=FG.bh,lga=FG.ba;
+ let aH=(1-VW)*hO.a+VW*hV.a,dH=(1-VW)*hO.d+VW*hV.d,aA=(1-VW)*aO.a+VW*aV.a,dA=(1-VW)*aO.d+VW*aV.d;
+ if(x){const bl=(v,g)=>v==null||isNaN(v)?g:.6*v+.4*g;aH=bl(x[0]!=null?x[0]/lgh:null,aH);dH=bl(x[1]!=null?x[1]/lga:null,dH);aA=bl(x[2]!=null?x[2]/lga:null,aA);dA=bl(x[3]!=null?x[3]/lgh:null,dA)}
+ let lh=lgh*aH*dA,la=lga*aA*dH;
+ const last=T=>{let t=null;for(const m of ms)if(m.t<ref&&(m.h==T||m.a==T))t=m.t;return t},
+ form=T=>{const l=[];for(const m of ms)if(m.t<ref&&(m.h==T||m.a==T)){const d=m.h==T?m.hg-m.ag:m.ag-m.hg;l.push(d>0?3:d==0?1:0)}const z=l.slice(-6);return z.length>=3?z.reduce((p,q)=>p+q,0)/z.length:null},
+ lH=last(H),lA=last(A),rH=lH==null?null:Math.round(((o.now||ref)-lH)/864e5),rA=lA==null?null:Math.round(((o.now||ref)-lA)/864e5);
+ if(RW&&rH!=null&&rA!=null){const j=RW*(Math.min(rH,7)-Math.min(rA,7));lh*=Math.exp(j/2);la*=Math.exp(-j/2)}
+ lh=Math.min(5,Math.max(.1,lh));la=Math.min(5,Math.max(.1,la));
+ return{lh,la,lgh,lga,FH:form(H),FA:form(A),sU:!!(hO.s&&aO.s),rH,rA,aH:aH*lgh,dH:dH*lga,aA:aA*lga,dA:dA*lgh,oH:hO.opp,oA:aO.opp}}
+const AL={},f2=v=>v==null||isNaN(v)?"-":v.toFixed(2),pc=v=>v==null||isNaN(v)?"-":"%"+(v*100).toFixed(0);
+function alpha(o){const k=$("lg").value+JSON.stringify(o);if(AL[k]!=null)return AL[k];const set=MS.slice(Math.min(300,Math.max(0,MS.length-200)));let a=0,b=0;
+ for(const m of set){const p=pred(MS,m.h,m.a,m.t,null,{now:m.t});if(!p)continue;const e=p.lh+p.la,t=m.hg+m.ag;a+=(t-e)*(t-e)-e;b+=e*e}
+ return AL[k]=b>0?Math.min(.3,Math.max(0,a/b)):0}
+function sim(lh,la,al,cal,tgt){const g0=pg(lh,la),q=[g0.h**cal.tau,g0.d**cal.tau*cal.del,g0.a**cal.tau],z=q[0]+q[1]+q[2],tg=tgt||[q[0]/z,q[1]/z,q[2]/z],fw=[tg[0]/g0.h,tg[1]/g0.d,tg[2]/g0.a];
+ let s=20261219;const R=()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296},
+ nr=()=>Math.sqrt(-2*Math.log(R()+1e-12))*Math.cos(6.283185307*R()),k=1/Math.max(al,1e-3),
+ gam=()=>{const d=k-1/3,c=1/Math.sqrt(9*d);for(;;){let x,v;do{x=nr();v=1+c*x}while(v<=0);v=v*v*v;if(Math.log(R()+1e-12)<.5*x*x+d-d*v+d*Math.log(v))return d*v/k}},
+ po=l=>{const L=Math.exp(-l);let p=R(),n=0;while(p>L){p*=R();n++}return n},N=40000,o={h:0,d:0,a:0,bt:0,o15:0,o25:0,o35:0,h2:0,a2:0,hcs:0,acs:0,tg:[0,0,0,0]},sc={};let W=0;
+ for(let n=0;n<N;n++){const G=al<.002?1:gam(),x=po(lh*G),y=po(la*G),t=x+y,c=x>y?0:x==y?1:2,w=fw[c];W+=w;c==0?o.h+=w:c==1?o.d+=w:o.a+=w;if(x&&y)o.bt+=w;if(t>1)o.o15+=w;if(t>2)o.o25+=w;if(t>3)o.o35+=w;
+  if(x-y>=2)o.h2+=w;if(y-x>=2)o.a2+=w;if(!y)o.hcs+=w;if(!x)o.acs+=w;o.tg[t<=1?0:t<=3?1:t<=5?2:3]+=w;const kk=x+" - "+y;sc[kk]=(sc[kk]||0)+w}
+ for(const z2 in o)if(z2!="tg")o[z2]/=W;o.tg=o.tg.map(v=>v/W);o.top=Object.entries(sc).sort((p,q)=>q[1]-p[1]).slice(0,6).map(([a,b])=>[a,b/W]);return o}
+function prof(T,side){const h=side=="h",g=MS.filter(m=>h?m.h==T:m.a==T).slice(-15),n=g.length;let gf=0,ga=0,o=0,b=0,cs=0,fs=0,s1=0,s2=0,gs=0,ns=0;
+ for(const m of g){const x=h?m.hg:m.ag,y=h?m.ag:m.hg,p=h?m.sh:m.sa,q=h?m.sa:m.sh;gf+=x;ga+=y;if(x+y>2)o++;if(x&&y)b++;if(!y)cs++;if(!x)fs++;if(p!=null&&q!=null){s1+=p;s2+=q;gs+=x;ns++}}
+ return{n,gf:gf/n,ga:ga/n,o:o/n,b:b/n,cs:cs/n,fs:fs/n,sf:ns?s1/ns:null,sg:ns?s2/ns:null,cv:s1?gs/s1:null}}
+function calc(){const H=$("th").value,A=$("ta").value;$("err").textContent="";if(H==A){$("err").textContent="İki farklı takım seç.";return}
+ const xs=["x0","x1","x2","x3"].map(i=>{const v=$(i).value.trim();return v===""?null:parseFloat(v.replace(",","."))});
+ const p=pred(MS,H,A,Math.max(Date.now(),MS[MS.length-1].t+864e5),xs.some(v=>v!=null)?xs:null,{});if(!p){$("err").textContent="Veri yok.";return}
+ const al=alpha([HLd,KP,NB,SW,VW,RW].join()),g0=pg(p.lh,p.la),qm=calp({pr:[g0.h,g0.d,g0.a]},CAL.tau,CAL.del),mk=readMk();let tgt=null;if(mk){const t=qm.map((v,i)=>Math.pow(v,1-MW)*Math.pow(mk[i],MW)),zz=t[0]+t[1]+t[2];tgt=t.map(v=>v/zz)}const r=sim(p.lh,p.la,al,CAL,tgt),ph=prof(H,"h"),pa=prof(A,"a"),L=MS.slice(-760);let lo=0,lb=0,gs=0,ss=0;
+ for(const m of L){if(m.hg+m.ag>2)lo++;if(m.hg&&m.ag)lb++;if(m.sh!=null&&m.sa!=null){gs+=m.hg+m.ag;ss+=m.sh+m.sa}}
+ const lc=ss?gs/ss:null,rel=(v,l)=>Math.round((v/l-1)*100),a1=rel(p.aH,p.lgh),d1=rel(p.dA,p.lgh),a2=rel(p.aA,p.lga),d2=rel(p.dH,p.lga),tot=p.lh+p.la,lt=p.lgh+p.lga,y=[];
+ y.push(H+" evde hücumda ligin %"+Math.abs(a1)+(a1>=0?" üstünde":" altında")+", "+A+" deplasmanda savunmada ligin %"+Math.abs(d1)+(d1>=0?" zayıfı":" güçlüsü")+". Bu eşleşmeden "+H+" için "+f2(p.lh)+" gol bekleniyor.");
+ y.push(A+" deplasmanda hücumda ligin %"+Math.abs(a2)+(a2>=0?" üstünde":" altında")+", "+H+" evde savunmada ligin %"+Math.abs(d2)+(d2>=0?" zayıfı":" güçlüsü")+". Bu eşleşmeden "+A+" için "+f2(p.la)+" gol bekleniyor.");
+ y.push("Toplam beklenti "+f2(tot)+" gol (lig ortalaması "+f2(lt)+"): "+(tot>lt+.3?"ligin üstünde, bol gollü bir maç profili.":tot<lt-.3?"ligin altında, düşük tempolu bir maç profili.":"ligin ortalamasına yakın."));
+ const top=r.h>=r.d&&r.h>=r.a?[H,r.h]:r.a>=r.d?[A,r.a]:["Beraberlik",r.d];y.push("Simülasyonda en olası sonuç: "+top[0]+" (%"+(top[1]*100).toFixed(0)+"). "+(Math.abs(r.h-r.a)<.08?"İki takım arasındaki fark küçük, sonuç her iki yöne gidebilir.":"Fark belirgin ama tek maçta sürpriz payı büyüktür."));
+ for(const[T,q,s]of[[H,ph,"evde"],[A,pa,"deplasmanda"]])if(q.cv!=null&&lc){const z=q.cv/lc;if(z>1.25)y.push(T+" "+s+" isabetli şutlarına göre çok gol atıyor (gol/şut oranı ligin üstünde). Bu şans payı olabilir, gol ortalaması düşebilir.");else if(z<.75)y.push(T+" "+s+" isabetli şutlarına göre az gol atıyor. Bitiricilik düzelirse gol sayısı artabilir.")}
+ if(p.rH!=null&&p.rA!=null&&Math.abs(p.rH-p.rA)>=2)y.push((p.rH<p.rA?H:A)+" daha az dinlenmiş ("+H+" "+p.rH+" gün, "+A+" "+p.rA+" gün).");
+ for(const[T,q]of[[H,p.oH],[A,p.oA]])if(q!=null){if(q>1.12)y.push(T+" son 6 maçında ligin ortalamasından güçlü rakiplerle oynadı (rakip gücü "+f2(q)+"). Gol ortalamaları gerçek gücünü olduğundan düşük gösteriyor olabilir.");else if(q<.88)y.push(T+" son 6 maçında ligin ortalamasından zayıf rakiplerle oynadı (rakip gücü "+f2(q)+"). Sonuçlar gerçek gücünü olduğundan iyi gösteriyor olabilir.")}
+ $("ti").textContent=H+" - "+A;$("yo").innerHTML=y.map(s=>'<p class="y">'+esc(s)+'</p>').join("");
+ $("r1").innerHTML=row("1 ("+H+")",r.h)+row("0 (Beraberlik)",r.d)+row("2 ("+A+")",r.a)+(mk?'<table><tr><th></th><th>1</th><th>0</th><th>2</th></tr><tr><td>Model</td>'+qm.map(v=>"<td>"+pc(v)+"</td>").join("")+'</tr><tr><td>Piyasa</td>'+mk.map(v=>"<td>"+pc(v)+"</td>").join("")+'</tr><tr><td>Kullanılan</td>'+tgt.map(v=>"<td>"+pc(v)+"</td>").join("")+'</tr></table><p class="n">Kullanılan olasılık, model ve piyasanın karışımıdır (piyasa ağırlığı '+pc(MW)+').'+(Math.max(...qm.map((v,i)=>Math.abs(v-mk[i])))>.08?" Model ile piyasa belirgin ayrışıyor: piyasa genelde daha isabetlidir, model dışı bilgi (sakatlık, kadro) olabilir.":"")+"</p>":'<p class="n">Piyasa oranı girilmedi, sonuç sadece modelden.</p>');
+ $("r5").innerHTML='<p class="n" style="margin:0 0 6px">Beklenen toplam gol: <b>'+f2(tot)+'</b></p>'+row("0-1 gol",r.tg[0])+row("2-3 gol",r.tg[1])+row("4-5 gol",r.tg[2])+row("6+ gol",r.tg[3]);
+ $("r2").innerHTML=row("2.5 üst",r.o25)+row("KG Var",r.bt)+row(H+" 2+ farkla kazanır",r.h2)+row(A+" 2+ farkla kazanır",r.a2)+row(H+" gol yemez",r.hcs)+row(A+" gol yemez",r.acs);
+ $("r3").innerHTML=r.top.map(s=>row(s[0],s[1])).join("");
+ const ld=q=>{const z=MS.filter(m=>m.h==q||m.a==q).slice(-1)[0];return z?new Date(z.t).toISOString().slice(5,10):"-"},T=(rs)=>"<table><tr><th></th><th>"+esc(H)+" (evde)</th><th>"+esc(A)+" (dep.)</th><th>Lig</th></tr>"+rs.map(a=>"<tr>"+a.map(c=>"<td>"+c+"</td>").join("")+"</tr>").join("")+"</table>";
+ $("r4").innerHTML=T([["Maç sayısı (son 15)",ph.n,pa.n,""],["Attığı gol",f2(ph.gf),f2(pa.gf),""],["Yediği gol",f2(ph.ga),f2(pa.ga),""],["İsabetli şut",f2(ph.sf)+" / "+f2(ph.sg),f2(pa.sf)+" / "+f2(pa.sg),"atılan / yenilen"],["Gol / isabetli şut",pc(ph.cv),pc(pa.cv),pc(lc)],["2.5 üst",pc(ph.o),pc(pa.o),pc(lo/L.length)],["KG Var",pc(ph.b),pc(pa.b),pc(lb/L.length)],["Gol yemediği maç",pc(ph.cs),pc(pa.cs),""],["Gol atamadığı maç",pc(ph.fs),pc(pa.fs),""],["Form (son 6 puan ort.)",f2(p.FH),f2(p.FA),""],["Son 6 rakibin gücü",f2(p.oH),f2(p.oA),"1.00 = ort."],["Verideki son maçı",ld(H),ld(A),""],["Dinlenme (gün)",p.rH==null?"-":p.rH,p.rA==null?"-":p.rA,""]]);
+ const hh=MS.filter(m=>(m.h==H&&m.a==A)||(m.h==A&&m.a==H)).slice(-5);let w=[0,0,0],tg=0;
+ for(const m of hh){const d=m.h==H?m.hg-m.ag:m.ag-m.hg;w[d>0?0:d==0?1:2]++;tg+=m.hg+m.ag}
+ $("r6").innerHTML=hh.length?'<table>'+hh.slice().reverse().map(m=>"<tr><td>"+new Date(m.t).toISOString().slice(0,10)+"</td><td>"+esc(m.h)+" "+m.hg+" - "+m.ag+" "+esc(m.a)+"</td></tr>").join("")+'</table><p class="n">Son '+hh.length+' maç: '+H+" "+w[0]+" galibiyet, "+w[1]+" beraberlik, "+A+" "+w[2]+" galibiyet. Maç başı "+(tg/hh.length).toFixed(1)+" gol. Bu bölüm bilgi amaçlıdır, simülasyonu etkilemez.</p>":'<p class="n">Son 3 sezonda bu iki takımın lig maçı verisi yok.</p>';
+ $("inf").textContent="Takım güçleri son 6 ayın lig maçlarından, rakip gücüne göre okunarak hesaplandı. Son "+NB+" maç eşit ağırlıkta, eskileri "+HLd+" gün yarı ömürle azalıyor, yumuşatma "+KP+" maç. Bu ayarlar ve 1-0-2 kalibrasyonu bu ligin geçmiş maçlarında geriye dönük testle seçildi. "+(p.sU?"Şut verisi katıldı. ":"Şut verisi kullanılmadı. ")+(RW?"Dinlenme günü katıldı. ":"")+"Gol dağılımının genişliği (aşırı dağılım "+al.toFixed(3)+") ligin geçmiş maçlarından öğrenildi, bu yüzden yüksek skorlar basit Poisson'dan biraz daha olası. Kadro, sakatlık ve motivasyon modelde yok. Veri tarihi: "+D.updated.slice(0,10)+". Bu ligde verideki en son maç: "+new Date(MS[MS.length-1].t).toISOString().slice(0,10)+".";
+ $("out").hidden=false;$("out").scrollIntoView({behavior:"smooth"})}
+$("go").onclick=calc;
+
+function wf(set){const out=[];let i=0;
+ while(i<set.length){const t0=set[i].t,ctx={FG:fit(MS,t0,GG),FS:SW>0?fit(MS,t0,SG):null};let j=i;
+  while(j<set.length&&set[j].t<t0+4*864e5){const m=set[j],p=pred(MS,m.h,m.a,t0,null,{ctx,now:m.t});if(p){const g=pg(p.lh,p.la);out.push({pr:[g.h,g.d,g.a],o:g.o,y:m.hg>m.ag?0:m.hg==m.ag?1:2,ov:m.hg+m.ag>2.5?1:0,mk:m.mk})}j++}i=j}
+ return out}
+const calp=(r,t,d)=>{const q=[r.pr[0]**t,r.pr[1]**t*d,r.pr[2]**t,],z=q[0]+q[1]+q[2];return q.map(v=>v/z)};
+function sc(out,t,d){let s=0;for(const r of out){const q=calp(r,t,d),p=Math.min(.999,Math.max(.001,r.o));s-=Math.log(Math.max(q[r.y],1e-6))+Math.log(r.ov?p:1-p)}return s/out.length}
+function metrics(out,c,B){const n=out.length,f=[0,0,0];out.forEach(r=>f[r.y]++);let ll=0,bl=0,ok=0,ou=0;const bins=[[0,.45],[.45,.55],[.55,2]].map(b=>({lo:b[0],hi:b[1],p:0,k:0,n:0}));
+ for(const r of out){const q=calp(r,c.tau,c.del),m=Math.max(...q),i=q.indexOf(m);ll-=Math.log(Math.max(q[r.y],1e-6));bl-=Math.log(f[r.y]/n);if(i==r.y)ok++;if((r.o>.5)==!!r.ov)ou++;const b=bins.find(b=>m>=b.lo&&m<b.hi);b.n++;b.p+=m;b.k+=i==r.y?1:0}
+ return{n,ll:ll/n,bl:bl/n,acc:ok/n,ou:ou/n,bins,B,c}}
+function showVal(){const v=VAL;if(!v){return}const d=v.bl-v.ll,vd=d>.01?"Model, hiçbir takıma bakmayan sabit tahminden daha iyi.":d>0?"Model sabit tahminden çok az iyi, fark belirsiz.":"Model bu ligde sabit tahmini geçemedi, sonuçlara çok güvenme.",B=v.B;
+ $("val").innerHTML="<p class=\"y\"><b>"+vd+"</b></p><table><tr><td>Test edilen maç</td><td>"+v.n+"</td></tr><tr><td>1-0-2 isabeti</td><td>"+pc(v.acc)+"</td></tr><tr><td>2.5 alt/üst isabeti</td><td>"+pc(v.ou)+"</td></tr><tr><td>Hata (model / sabit tahmin)</td><td>"+v.ll.toFixed(3)+" / "+v.bl.toFixed(3)+"</td></tr>"+mkr(v)+"</table><p class=\"n\" style=\"margin:8px 0 2px\"><b>Güven kontrolü: model en yüksek olasılığı verdiğinde gerçekte ne kadar tuttu?</b></p><table>"+v.bins.filter(b=>b.n).map(b=>"<tr><td>Model "+pc(b.p/b.n)+" dedi ("+b.n+" maç)</td><td>Gerçekte "+pc(b.k/b.n)+"</td></tr>").join("")+"</table><p class=\"n\">Ayarlar bu ligin son maçlarında geriye dönük testle seçildi: yarı ömür "+B.HLd+" gün, blok "+B.NB+" maç, yumuşatma "+B.KP+", şut ağırlığı "+B.SW+", ev/dep ağırlığı "+B.VW+", dinlenme "+B.RW+". Her maç sadece o günkü verilerle tahmin edildi. İki sayı birbirine yakınsa model güvenilir, çok ayrışıyorsa güvenme.</p>"}
+async function tune(){const lgc=$("lg").value,key="mp2_"+lgc+"_"+MS[MS.length-1].t,fin=()=>{$("go").disabled=false;$("lg").disabled=false};$("go").disabled=true;$("lg").disabled=true;
+ try{const c=JSON.parse(localStorage.getItem(key));if(c){setP(c.P);CAL=c.CAL;VAL=c.VAL;MW=c.MW==null?.6:c.MW;showVal();fin();return}}catch(e){}
+ const nT=Math.min(260,MS.length-150);if(nT<60){VAL=null;CAL={tau:1,del:1};$("val").textContent="Bu ligde doğrulama için yeterli veri yok. Tahminler doğrulanmamış.";fin();return}
+ const set=MS.slice(-nT),Gd={HLd:[30,60,120,240],KP:[2,4,8],NB:[4,6,8],SW:[0,.5],VW:[.2,.5,.8],RW:[0,.01,.02]};let B={HLd:60,KP:4,NB:6,SW:.5,VW:.5,RW:.01},i=0;setP(B);let bs=sc(wf(set),1,1);const tot=Object.values(Gd).reduce((s,v)=>s+v.length,0);
+ for(const k in Gd)for(const v of Gd[k]){i++;if(v==B[k])continue;$("val").textContent="Model bu lig için kalibre ediliyor… %"+Math.round(i/tot*100);await new Promise(r=>setTimeout(r,0));
+  const T2={...B,[k]:v};setP(T2);const s=sc(wf(set),1,1);if(s<bs){bs=s;B=T2}}
+ setP(B);const out=wf(set);let bc={tau:1,del:1},bsc=sc(out,1,1);
+ for(const t of[.7,.8,.9,1,1.1,1.2])for(const d of[.9,1,1.1,1.2,1.3]){const s=sc(out,t,d);if(s<bsc){bsc=s;bc={tau:t,del:d}}}
+ CAL=bc;VAL=metrics(out,bc,B);mkTune(out);try{localStorage.setItem(key,JSON.stringify({P:B,CAL,VAL,MW}))}catch(e){}showVal();fin()}
+
+let MW=.6;
+const mkr=v=>v.mkw==null?"":"<tr><td>Oranlı test maçı</td><td>"+v.mkn+"</td></tr><tr><td>Hata: model / piyasa / karma</td><td>"+v.mkm.toFixed(3)+" / "+v.mkk.toFixed(3)+" / "+v.mkb.toFixed(3)+"</td></tr><tr><td>Karmada piyasa ağırlığı</td><td>"+pc(v.mkw)+"</td></tr>";
+function mkTune(out){const o=out.filter(r=>r.mk),n=o.length;VAL.mkn=n;if(n<60){MW=.6;VAL.mkw=null;return}
+ const ll=w=>{let s=0;for(const r of o){const q=calp(r,CAL.tau,CAL.del),t=q.map((v,i)=>Math.pow(v,1-w)*Math.pow(r.mk[i],w)),z=t[0]+t[1]+t[2];s-=Math.log(Math.max(t[r.y]/z,1e-6))}return s/n};
+ let bw=0,bs=ll(0);for(const w of[.2,.4,.5,.6,.7,.8,.9,1]){const s=ll(w);if(s<bs){bs=s;bw=w}}
+ MW=bw;VAL.mkm=ll(0);VAL.mkk=ll(1);VAL.mkb=bs;VAL.mkw=bw}
+function readMk(){const v=["mo1","mo2","mo3"].map(i=>parseFloat(String($(i).value).replace(",",".")));if(v.some(x=>!(x>1)))return null;const s=v.reduce((a,x)=>a+1/x,0);return v.map(x=>1/x/s)}
+function fxLook(){const H=$("th").value,A=$("ta").value,c=$("lg").value;["mo1","mo2","mo3"].forEach(i=>$(i).value="");const f=(D.fx||[]).find(x=>x[0]==c&&x[2]==H&&x[3]==A&&x[4]!=null);
+ if(f){[f[4],f[5],f[6]].forEach((p,i)=>$("mo"+(i+1)).value=(1/p).toFixed(2));$("mkn").textContent="Bu maç için piyasa oranı bulundu ("+f[1]+", marjsız). İstersen değiştirebilirsin."}else $("mkn").textContent="Bu maçın oranı fikstür dosyasında yok. Elle girebilir ya da boş bırakabilirsin."}
+$("th").onchange=$("ta").onchange=fxLook;
+</script></body></html>
